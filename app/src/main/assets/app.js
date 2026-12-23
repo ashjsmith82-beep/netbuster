@@ -1,5 +1,5 @@
 {
-const $ = i => document.getElementById(i), app = $('app'), droid = window.NB;
+const C = window.NB_CONFIG, $ = i => document.getElementById(i), app = $('app'), droid = window.NB;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem('nb2.' + k)) ?? d; } catch { return d; } };
 const save = (k, v) => { try { localStorage.setItem('nb2.' + k, JSON.stringify(v)); } catch {} };
@@ -9,13 +9,15 @@ const weekNo = () => Math.floor((dayNo() + 3) / 7), DOW = () => (dayNo() + 3) % 
 const newSeed = () => Math.floor(Math.random() * 36 ** 5);
 
 /* what's kept on the phone */
-const U = Object.assign({ name: '', streak: 0, last: 0, best: 0, seasons: 0, titles: 0, unbeaten: 0, goals: 0, top: 0, signed: {}, packs: {}, dailies: 0, perfect: 0, duels: 0, dwins: 0, parties: 0, maxr: 0, blind: 0 }, load('user', {}));
-let lad = load('ladder', {}), daily = load('daily', {}), cur = load('cur', null), duels = load('duels', []);
+const U = Object.assign({ name: '', streak: 0, last: 0, best: 0, seasons: 0, titles: 0, unbeaten: 0, goals: 0, top: 0, signed: {}, packs: {}, dailies: 0, perfect: 0, duels: 0, dwins: 0, parties: 0, maxr: 0, blind: 0, xp: 0, seen: 0 }, load('user', {}));
+let lad = load('ladder', {}), daily = load('daily', {}), cur = load('cur', null), duels = load('duels', []), me = load('session', null), pend = load('pend', []);
+if (cur && (cur.ad === undefined && cur.mode === 'season' || cur.q != null && !cur.two)) cur = null; // drafts from older versions
 if (daily.d !== dayNo()) daily = { d: dayNo() };
 const keep = () => { save('user', U); save('ladder', lad); save('daily', daily); save('duels', duels); };
 const played = () => { const d = dayNo(); if (U.last !== d) { U.streak = U.last === d - 1 ? U.streak + 1 : 1; U.last = d; U.best = Math.max(U.best, U.streak); } keep(); };
 const streakNow = () => U.last >= dayNo() - 1 ? U.streak : 0;
 
+const POSN = { GK: 'Goalkeeper', RB: 'Right-back', LB: 'Left-back', CB: 'Centre-back', DM: 'Defensive midfield', CM: 'Central midfield', AM: 'Attacking midfield', RW: 'Right wing', LW: 'Left wing', ST: 'Striker', RWB: 'Right wing-back', LWB: 'Left wing-back' };
 /* drawings */
 let kn = 0;
 function kit(k) {
@@ -34,7 +36,7 @@ const net = (() => { const bx = 276, by = 92, f = (x, y) => { const dx = x - bx,
   return `<svg class="net" viewBox="0 0 400 350" preserveAspectRatio="xMidYMin slice" aria-hidden="true">${ball}</g><path d="${p}" fill="none" stroke="#fff" stroke-opacity=".34" stroke-width="1.6"/></svg>`; })();
 const LINES = '<svg class="ln" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><g fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="1.5"><path vector-effect="non-scaling-stroke" d="M3 2h94v96H3zM3 50h94M26 2v15h48V2M26 98V83h48v15M39 2v6h22V2M39 98v-6h22v6"/><ellipse vector-effect="non-scaling-stroke" cx="50" cy="50" rx="14" ry="11"/></g></svg>';
 const lab = s => ({ RWB: 'RWB', LWB: 'LWB' }[s] || s);
-const pitch = (d, o = {}) => `<div class="pitch">${LINES}${d.xi.map((x, i) => { const [l, t] = SPOTS[d.form][i], p = x != null && PL[x], can = o.can?.includes(i), at = `style="left:${l}%;top:${t}%"`; return p ? `<div class="slot ${o.fresh === i ? 'new' : ''}" ${at}>${kit(SQ[p.q].kit)}<span>${esc(p.s)}</span><i>${o.hide ? '?' : p.r}</i></div>` : `<button class="slot ${can ? 'can' : ''}" ${at} ${can ? `data-a="put" data-i="${i}"` : 'disabled'} aria-label="${lab(FORMS[d.form][i])} position"><span class="o">${lab(FORMS[d.form][i])}</span></button>`; }).join('')}</div>`;
+const pitch = (d, o = {}) => `<div class="pitch">${LINES}${d.xi.map((x, i) => { const [l, t] = SPOTS[d.form][i], p = x != null && PL[x], f = FORMS[d.form][i], can = o.can?.includes(i), at = `style="left:${l}%;top:${t}%"`; return p ? `<div class="slot ${o.fresh === i ? 'new' : ''}" ${at}>${kit(SQ[p.q].kit)}<span>${esc(p.s)}</span><i>${o.hide ? '?' : eff(x, f)}</i></div>` : `<button class="slot ${can ? 'can' : ''}" ${at} ${can ? `data-a="place" data-i="${i}"` : 'disabled'} aria-label="${POSN[f] || f}${can ? ', place here' : ''}"><span class="o">${f}</span>${can && !o.hide ? `<i>${eff(o.sel, f)}</i>` : ''}</button>`; }).join('')}</div>`;
 
 const tagS = x => `<div class="strip" style="--a:${SQ[x.q].kit[0]};--b:${SQ[x.q].kit[1]}">${kit(SQ[x.q].kit)}<b>${esc(x.n)}</b></div>`;
 /* Every ground is drawn from its real size and club colours. An impression, not a likeness. */
@@ -82,7 +84,7 @@ function shot(cv, e, t, kits) {
   c.save(); c.translate(bx, by); c.rotate(t * 13); c.fillStyle = '#fff'; c.beginPath(); c.arc(0, 0, R, 0, 7); c.fill(); c.clip(); c.fillStyle = '#1b0a2e'; for (let i = 0; i < 6; i++) { c.beginPath(); const a = i * 1.2566, d = i < 5 ? R * .92 : 0; for (let j = 0; j < 5; j++) c.lineTo(Math.sin(a) * d + Math.sin(j * 1.2566) * R * .36, -Math.cos(a) * d - Math.cos(j * 1.2566) * R * .36); c.fill(); } c.restore();
 }
 /* navigation */
-const TABS = { home: ['Play', 'M12 3a9 9 0 1 0 .01 0M12 8l4 3-1.5 4.500h-5L8 11z'], ladder: ['Ladder', 'M6 21V3M18 21V3M6 7h12M6 12h12M6 17h12'], quests: ['Quests', 'M7 4h10v5a5 5 0 0 1-10 0zM12 14v4M8 21h8M7 6H4c0 3 1 4 3 4M17 6h3c0 3-1 4-3 4'], me: ['Manager', 'M12 4a4 4 0 1 0 .01 0M4 21c0-5 4-7 8-7s8 2 8 7'] };
+const TABS = { home: ['Play', 'M12 3a9 9 0 1 0 .01 0M12 8l4 3-1.5 4.5h-5L8 11z'], tasks: ['Challenges', 'M7 4h10v5a5 5 0 0 1-10 0zM12 14v4M8 21h8M7 6H4c0 3 1 4 3 4M17 6h3c0 3-1 4-3 4'], ladder: ['Table', 'M5 21v-8M12 21V3M19 21v-12M3 21h18'], me: ['Manager', 'M12 4a4 4 0 1 0 .01 0M4 21c0-5 4-7 8-7s8 2 8 7'] };
 let view = 'home', arg = null, deep = false;
 function show(v, a, keepScroll) {
   view = v; arg = a; const tab = v in TABS;
@@ -120,41 +122,91 @@ function ladder(k) {
 const place = k => boardOf(k, ladder(k), weekFrac()).findIndex(x => x.me) + 1;
 
 /* quests */
-const QS = [['First whistle', 'Finish a season', 1, () => U.seasons], ['Regular starter', 'Finish 25 seasons', 25, () => U.seasons], ['Silverware', 'Win a title', 1, () => U.titles], ['Trophy room', 'Win 10 titles', 10, () => U.titles], ['Hard to beat', 'Finish a season with three defeats or fewer', 1, () => U.unbeaten], ['Grand tour', 'Play a season in all 17 leagues', 17, () => Object.keys(U.packs).length], ['Scouting network', 'Sign 100 different players', 100, () => Object.keys(U.signed).length], ['Full album', 'Sign 1,000 different players', 1000, () => Object.keys(U.signed).length], ['Goal machine', 'Score 500 goals', 500, () => U.goals], ['Galacticos', 'Draft a team rated 86 or more', 86, () => U.maxr], ['Hat-trick', 'Play three days in a row', 3, () => U.best], ['Ever-present', 'Play 14 days in a row', 14, () => U.best], ['Puzzle fan', 'Finish 15 daily puzzles', 15, () => U.dailies], ['Eagle eye', 'Get a perfect Odd Man Out', 1, () => U.perfect], ['Good feeling', 'Finish 7 Blind XIs', 7, () => U.blinds || 0], ['Bragging rights', 'Win a duel', 1, () => U.dwins], ['Host with the most', 'Finish a party draft', 1, () => U.parties], ['Going up', 'Reach Semi-Pro in any ladder', 3, () => U.top], ['Immortal', 'Reach the Hall of Fame', 7, () => U.top]];
+const QS = [['First whistle', 'Finish a season', 1, () => U.seasons], ['Regular starter', 'Finish 25 seasons', 25, () => U.seasons], ['Silverware', 'Win a title', 1, () => U.titles], ['Trophy room', 'Win 10 titles', 10, () => U.titles], ['Hard to beat', 'Finish a season with three defeats or fewer', 1, () => U.unbeaten], ['Grand tour', 'Play a season in all 17 leagues', 17, () => Object.keys(U.packs).length], ['Scouting network', 'Sign 100 different players', 100, () => Object.keys(U.signed).length], ['Full album', 'Sign 1,000 different players', 1000, () => Object.keys(U.signed).length], ['Goal machine', 'Score 500 goals', 500, () => U.goals], ['Galacticos', 'Draft a team rated 84 or more', 84, () => U.maxr], ['Hat-trick', 'Play three days in a row', 3, () => U.best], ['Ever-present', 'Play 14 days in a row', 14, () => U.best], ['Puzzle fan', 'Finish 15 daily puzzles', 15, () => U.dailies], ['Eagle eye', 'Get a perfect Odd Man Out', 1, () => U.perfect], ['Good feeling', 'Finish 7 Blind XIs', 7, () => U.blinds || 0], ['Bragging rights', 'Win a duel', 1, () => U.dwins], ['Host with the most', 'Finish a party draft', 1, () => U.parties], ['Going up', 'Reach Semi-Pro in any ladder', 3, () => U.top], ['Immortal', 'Reach the Hall of Fame', 7, () => U.top]];
 
+const plays = (p, form) => [...new Set(FORMS[form].filter(f => fits(p, f)))].sort((a, b) => PEN[a][p.pos[0]] - PEN[b][p.pos[0]]).map(f => POSN[f]).slice(0, 3).join(', ');
+const respinRow = (d, a) => d.mode !== 'season' ? '' : `<div class="pad" style="padding-top:2px">${d.rr ? `<button class="go two" data-a="${a}">Re-spin (${d.rr} left)</button>` : d.ad ? '<p class="dim" style="text-align:center">No re-spins left for this squad</p>' : `<button class="go two" data-a="advert" data-v="${a}">Watch a short advert for another go</button>`}</div>`;
 const poolX = (d, m) => packSquads(d.k).map(s => (m ? MGR : STAD)[s.q]).filter(Boolean);
 const gamesIn = k => { const n = packSquads(k).length; return n * (n < 13 ? 4 : 2); };
-const POSN = { GK: 'Goalkeeper', RB: 'Right-back', LB: 'Left-back', CB: 'Centre-back', DM: 'Defensive midfield', CM: 'Central midfield', AM: 'Attacking midfield', RW: 'Right wing', LW: 'Left wing', ST: 'Striker' };
+/* flags, leagues and the song */
+const FL = { england: '<path fill="#fff" d="M0 0h30v20H0z"/><path fill="#ce1124" d="M12 0h6v20h-6zM0 7h30v6H0z"/>', spain: '<path fill="#aa151b" d="M0 0h30v20H0z"/><path fill="#f1bf00" d="M0 5h30v10H0z"/>', italy: '<path fill="#fff" d="M0 0h30v20H0z"/><path fill="#008c45" d="M0 0h10v20H0z"/><path fill="#cd212a" d="M20 0h10v20H20z"/>', germany: '<path d="M0 0h30v20H0z"/><path fill="#d00" d="M0 6.7h30V20H0z"/><path fill="#ffce00" d="M0 13.3h30V20H0z"/>', france: '<path fill="#fff" d="M0 0h30v20H0z"/><path fill="#0055a4" d="M0 0h10v20H0z"/><path fill="#ef4135" d="M20 0h10v20H20z"/>', netherlands: '<path fill="#fff" d="M0 0h30v20H0z"/><path fill="#ae1c28" d="M0 0h30v6.7H0z"/><path fill="#21468b" d="M0 13.3h30V20H0z"/>', portugal: '<path fill="#da291c" d="M0 0h30v20H0z"/><path fill="#046a38" d="M0 0h12v20H0z"/><circle cx="12" cy="10" r="4" fill="#ffe900"/>', belgium: '<path fill="#fdda24" d="M0 0h30v20H0z"/><path d="M0 0h10v20H0z"/><path fill="#ef3340" d="M20 0h10v20H20z"/>', turkey: '<path fill="#e30a17" d="M0 0h30v20H0z"/><circle cx="11" cy="10" r="5" fill="#fff"/><circle cx="12.5" cy="10" r="4" fill="#e30a17"/><path fill="#fff" d="m16 10 4-1.300-2.5 3.4V7.900L20 11.3z"/>', greece: '<path fill="#0d5eaf" d="M0 0h30v20H0z"/><path stroke="#fff" stroke-width="2.2" d="M0 3.3h30M0 7.8h30M0 12.2h30M0 16.7h30"/><path fill="#0d5eaf" d="M0 0h11v11H0z"/><path stroke="#fff" stroke-width="2.2" d="M5.5 0v11M0 5.5h11"/>', scotland: '<path fill="#005eb8" d="M0 0h30v20H0z"/><path stroke="#fff" stroke-width="3.6" d="m0 0 30 20M30 0 0 20"/>', europe: '<path fill="#039" d="M0 0h30v20H0z"/><g fill="#fc0">' + Array.from({ length: 12 }, (_, i) => `<circle cx="${(15 + 6 * Math.sin(i * .5236)).toFixed(1)}" cy="${(10 - 6 * Math.cos(i * .5236)).toFixed(1)}" r="1"/>`).join('') + '</g>' };
+const flag = k => `<svg class="flag" viewBox="0 0 30 20" aria-hidden="true">${FL[k === 'Z' ? 'europe' : PACKS[k].n.replace(' 2', '').toLowerCase()]}</svg>`;
+const lgCard = k => `<button class="lg" data-a="pack" data-v="${k}">${flag(k)}<b>${PACKS[k].n}</b><span>${k === 'Z' ? '24 strongest clubs' : PACKS[k].s}</span><em>${lad[k]?.b.length ? `${ord(place(k))}, ${DIV[lad[k].t]}` : `${packSquads(k).length} clubs`}</em></button>`;
+const wave = (n, c) => { const r = rng(20260905); return `<svg class="wave" viewBox="0 0 ${n * 6} 60" preserveAspectRatio="none" aria-hidden="true">${Array.from({ length: n }, (_, i) => { const h = 8 + 46 * Math.abs(Math.sin(i * .31) * .55 + r() * .45); return `<rect x="${i * 6}" y="${30 - h / 2}" width="3.6" height="${h}" rx="1.8" fill="${c}" style="animation-delay:${-i * .09}s"/>`; }).join('')}</svg>`; };
+const songCard = () => `<div class="song"><div><b>${C.song.title}</b><span>${C.song.artist}, out now</span></div>${wave(26, '#19f59a')}<button data-a="song">Listen on Spotify</button></div>`;
+const openUrl = u => { if (droid?.openUrl) droid.openUrl(u); else { const a = document.createElement('a'); a.href = u; a.target = '_blank'; a.rel = 'noopener'; a.click(); } };
+// The extra go is for watching this card, never for streaming: paying people to stream breaks Spotify's rules.
+function advert(then) {
+  const b = document.createElement('div'); b.id = 'ad'; b.setAttribute('role', 'dialog'); b.setAttribute('aria-label', 'Advert'); let n = 8;
+  b.innerHTML = `<small>Advert</small><div class="disc">${wave(34, '#fff')}</div><h1>${C.song.title}</h1><p>New from ${C.song.artist}</p><button class="go" data-a="song">Listen on Spotify</button><button class="go two" id="adgo" disabled>Your re-spin in ${n}</button>`;
+  document.body.append(b); b.querySelector('.go').focus();
+  const t = setInterval(() => { if (document.hidden) return; if (--n > 0) $('adgo').textContent = `Your re-spin in ${n}`; else { clearInterval(t); $('adgo').disabled = false; $('adgo').textContent = 'Use my re-spin'; $('adgo').onclick = () => { b.remove(); cur.rr++; cur.ad = 1; save('cur', cur); then === 'respin' ? spin(true) : xspin(true); }; } }, 1000);
+}
+
+/* challenges and levels */
+const level = () => { let n = 1, x = U.xp || 0, to = 150; while (x >= to) { x -= to; n++; to += 50; } return { n, have: x, to }; };
+const best = k => [...packSquads(k)].sort((a, b) => b.t - a.t)[0];
+const inTop = 'ACEGIKLMNP';
+const POOL = {
+  d: [k => ({ t: `Finish in the top three in ${PACKS[k].n}`, k, f: x => x.k === k && x.r.pos <= 3 }), () => ({ t: 'Score 70 goals in one season', f: x => x.r.me.gf >= 70 }), k => ({ t: `Beat ${best(k).n} in ${PACKS[k].n}`, k, f: x => x.k === k && x.r.games.some(g => g.q === best(k).q && g.s[0] > g.s[1]) }), () => ({ t: 'Finish in the top half with a 3-5-2', f: x => x.d.form === '3-5-2' && x.r.pos <= x.r.table.length / 2 }), () => ({ t: 'Finish in the top half without a re-spin', f: x => !x.d.spun && x.r.pos <= x.r.table.length / 2 }), () => ({ t: 'Keep 12 clean sheets in a season', f: x => x.r.games.filter(g => !g.s[1]).length >= 12 }), k => ({ t: `Win 18 games in ${PACKS[k].n}`, k, f: x => x.k === k && x.r.me.w >= 18 }), () => ({ t: 'Have a striker who scores 25', f: x => x.r.top && x.r.top[1] >= 25 && PL[x.r.top[0]].pos[0] === 'ST' }), () => ({ t: 'Win a game by five goals', f: x => x.r.games.some(g => g.s[0] - g.s[1] >= 5) })],
+  w: [() => ({ t: 'Win a league title', f: x => x.r.pos === 1 }), () => ({ t: 'Score 300 goals', g: 300, add: x => x.r.me.gf }), () => ({ t: 'Play in four different leagues', g: 4, set: x => x.k }), () => ({ t: 'Finish 10 seasons', g: 10, add: () => 1 }), () => ({ t: 'Go 12 league games unbeaten', f: x => { let n = 0; return x.r.games.some(g => (n = g.s[0] >= g.s[1] ? n + 1 : 0) >= 12); } }), () => ({ t: 'Win a second division', f: x => 'BDFHJ'.includes(x.k) && x.r.pos === 1 }), () => ({ t: 'Win 100 games', g: 100, add: x => x.r.me.w })]
+};
+let ch = load('ch', {}), board = C.api ? 'week' : 'div', sure = 0, held = null;
+function tasks(kind) {
+  const now = kind === 'd' ? dayNo() : weekNo(); if (ch[kind]?.n !== now) ch[kind] = { n: now, p: {} };
+  const r = rng(now * 733 + (kind === 'd' ? 1 : 2)), pick = shuffle(POOL[kind].map((_, i) => i), r).slice(0, kind === 'd' ? 3 : 4);
+  return pick.map((i, n) => { const x = POOL[kind][i](inTop[Math.floor(rand(now * 31 + n, 4) * inTop.length)]), p = ch[kind].p[i]; return { ...x, i, kind, g: x.g || 1, v: Array.isArray(p) ? p.length : p || 0, xp: kind === 'd' ? 50 : 150 }; });
+}
+const taskRow = x => `<div class="q ${x.v >= x.g ? 'done' : ''}"><div><span>${esc(x.t)}</span>${x.v >= x.g ? '<em>Done</em>' : x.k ? `<button data-a="taskgo" data-v="${x.k}">Play</button>` : `<span class="num">${x.g > 1 ? `${Math.min(x.v, x.g)}/${x.g}` : `+${x.xp}`}</span>`}</div>${x.g > 1 ? `<div class="bar"><i style="width:${Math.min(1, x.v / x.g) * 100}%"></i></div>` : ''}</div>`;
+function runTasks(x) { // called after every season; returns what was just finished
+  const out = []; ['d', 'w'].forEach(kind => tasks(kind).forEach(t => { if (t.v >= t.g) return; const P = ch[kind].p; if (t.add) P[t.i] = t.v + t.add(x); else if (t.set) { const a = P[t.i] || [], z = t.set(x); if (!a.includes(z)) P[t.i] = [...a, z]; } else if (t.f(x)) P[t.i] = 1; const v = Array.isArray(P[t.i]) ? P[t.i].length : P[t.i] || 0; if (v >= t.g) { out.push(t.t); U.xp += t.xp; } })); save('ch', ch); return out;
+}
+
+/* the online weekly league */
+async function api(b) { const ac = new AbortController(), k = setTimeout(() => ac.abort(), 12e3); try { const r = await fetch(C.api, { method: 'POST', body: JSON.stringify({ ...b, t: me?.t }), signal: ac.signal }), j = await r.json(); if (r.status === 401 && b.a !== 'login') { me = null; save('session', null); } if (!r.ok) throw Error(j.error || r.status); return j; } finally { clearTimeout(k); } }
+window.nbGoogle = async (tok, err) => { if (!tok) return err === 'cancel' ? 0 : toast("Google sign-in didn't work. Try again."); try { me = await api({ a: 'login', cred: tok, name: clean(U.name) }); save('session', me); U.seen = 1; keep(); board = 'week'; deep = false; show('ladder'); toast("You're in. Good luck this week."); flush(); } catch { me = null; toast("Couldn't reach the league. Try again in a minute."); } };
+async function flush() { while (me && C.api && pend.length) { try { await api({ a: 'score', ...pend[0] }); } catch (e) { if (!/bad|old|limit/.test(e.message)) return; } pend.shift(); save('pend', pend); } }
+let wk = null;
+const weekHtml = () => !C.api || !me ? `<div class="card pad gap" style="margin-top:16px;text-align:center"><h2>Play against real managers</h2><p class="dim">${C.api ? 'Sign up with Google and your next season goes straight into this week’s table.' : 'The online table opens once the game’s server is switched on. Until then, climb your divisions.'}</p><button class="go" data-a="${C.api ? 'signin' : 'week'}" data-v="div">${C.api ? 'Sign up with Google' : 'See my divisions'}</button></div>` : !wk ? '<p class="pad dim" style="text-align:center">Loading the table…</p>' : wk.err ? '<p class="pad dim" style="text-align:center">Can’t reach the table. Check your connection.</p>' : `<div class="card" style="margin-top:16px"><table><thead><tr><th></th><th class="n">Manager</th><th>Seasons</th><th>Points</th></tr></thead><tbody>${wk.rows.map(x => `<tr class="${x.me ? 'me' : ''}"><td>${+x.p}</td><td class="n">${esc(x.n)}</td><td>${+x.s}</td><td class="num">${+x.pts}</td></tr>`).join('') || '<tr><td></td><td class="n" colspan="3">Nobody yet. Finish a season and go top.</td></tr>'}</tbody></table></div><p class="pad dim">${+wk.total} ${+wk.total === 1 ? 'manager' : 'managers'} this week. Starts again on Monday.</p>`;
+async function loadWeek() { if (!C.api || !me) return; await flush(); try { wk = await api({ a: 'table' }); } catch { wk = { err: 1 }; } if (view === 'ladder' && board === 'week') $('wk').innerHTML = weekHtml(); }
+
 /* screens */
 const V = {
   home() {
     Object.keys(PACKS).forEach(ladder); const n = news; news = '';
-    const st = streakNow(), left = 3 - ['sheet', 'odd', 'blind'].filter(x => daily[x] != null).length;
-    const res = cur && (cur.mode !== 'blind' || cur.day === dayNo());
-    const dl = (k, t, s) => `<button data-a="daily" data-v="${k}" class="${daily[k] != null ? 'done' : ''}">${t}<small>${daily[k] != null ? s(daily[k]) : 'Play'}</small></button>`;
-    return `<div class="hero">${net}<div class="in"><div class="top" style="padding:4px 0"><b>${st ? `${st}-day streak` : 'Play today to start a streak'}</b></div><h1>Netbuster</h1><p>This season's players. Your XI. Win the league.</p>${res ? `<button class="go" data-a="resume">Carry on your draft</button>` : `<button class="go" data-a="pack" data-v="${(PACKS[U.lastPack] ? U.lastPack : 'A')}">Play</button>`}</div></div>
-    ${n ? `<p class="pad" style="background:var(--go);color:var(--dark);font-weight:750">${n}</p>` : ''}
-    <div class="sec"><h2>Today's puzzles</h2><span class="dim">${left ? left + ' to go' : 'All done'}</span></div><div class="trio">${dl('sheet', 'Team Sheet', x => x + ' out of 6')}${dl('odd', 'Odd Man Out', x => x + ' out of 8')}${dl('blind', 'Blind XI', x => x + ' pts')}</div>
-    <div class="sec"><h2>Choose a league</h2></div>${Object.entries(PACKS).map(([k, p]) => `<button class="pack" data-a="pack" data-v="${k}"><span class="fan">${[...packSquads(k)].sort((a, b) => b.t - a.t).slice(0, 3).map(s => kit(s.kit)).join('')}</span><span><b>${p.n}</b><span class="dim">${k === 'Z' ? p.s : `${p.s}, ${packSquads(k).length} clubs`}</span></span><span class="num rank">${lad[k].b.length ? ord(place(k)) : 'New'}</span></button>`).join('')}
-    <div class="sec"><h2>Play your mates</h2></div><div class="pad gap" style="padding-top:0"><button class="go two" data-a="duels">Duel a friend</button><button class="go two" data-a="party">Party draft on one phone</button></div>`;
+    const st = streakNow(), k = PACKS[U.lastPack] ? U.lastPack : 'A', res = cur && (cur.mode !== 'blind' || cur.day === dayNo()), T = tasks('d'), lv = level(), show4 = ['A', 'Z', 'C', 'E', 'G', 'I', 'P'];
+    const best = [...packSquads(k)].sort((a, b) => b.t - a.t), hero = best[dayNo() % Math.min(6, best.length)].q;
+    const dl = (id, t, s, d) => `<button data-a="daily" data-v="${id}"><b>${t}</b><span>${d}</span><em class="${daily[id] != null ? 'done' : ''}">${daily[id] != null ? s(daily[id]) : 'Play'}</em></button>`;
+    return `<header class="bar1"><button data-a="tab" data-v="me" class="who">${kit(MINE)}<span><b>${esc(U.name || 'Your manager')}</b><small>Level ${lv.n}</small></span></button><span class="fire">${st ? `${st}-day streak` : 'No streak yet'}</span></header>
+    <section class="cover">${ground(hero, 1)}<div><h1>Netbuster</h1><p>${PACKS[k].n}, ${PACKS[k].s.toLowerCase()}</p>${res ? '<button class="go" data-a="resume">Carry on your draft</button>' : `<button class="go" data-a="pack" data-v="${k}">Play</button>`}</div></section>
+    ${n ? `<p class="note">${n}</p>` : ''}
+    <div class="sec"><h2>Leagues</h2><button data-a="leagues">See all 17</button></div><div class="slide">${show4.map(x => lgCard(x)).join('')}</div>
+    <div class="sec"><h2>Today's challenges</h2><button data-a="tab" data-v="tasks">All challenges</button></div><div class="card">${T.map(taskRow).join('')}</div>
+    <div class="sec"><h2>Daily puzzles</h2></div><div class="card puz">${dl('sheet', 'Team Sheet', x => x + '/6', 'Name the club from its players')}${dl('odd', 'Odd Man Out', x => x + '/8', "Spot who doesn't play there")}${dl('blind', 'Blind XI', x => x + ' pts', 'Draft with the ratings hidden')}</div>
+    <div class="sec"><h2>Play your mates</h2></div><div class="duo"><button data-a="duels"><b>Duel</b><span>Same spins, two managers</span></button><button data-a="party"><b>Party</b><span>Pass one phone round</span></button></div>
+    <div class="sec"><h2>On the stereo</h2></div>${songCard()}`;
+  },
+  leagues() { return bar('Choose a league') + `<div class="grid">${Object.keys(PACKS).map(k => lgCard(k)).join('')}</div>`; },
+  signin() {
+    return `<section class="cover">${ground(packSquads('A').sort((a, b) => b.t - a.t)[4].q, 1)}<div><h1>Netbuster</h1><p>The football draft game</p></div></section><div class="pad gap"><h2 style="font-size:24px">Join the weekly league</h2><ul class="tick"><li>A new table every Monday, against real players</li><li>Your best three seasons of the week count</li><li>Free, and you can delete your account at any time</li></ul><div><label for="name">Manager name, shown in the table</label><input id="name" maxlength="12" autocomplete="off" value="${esc(U.name)}"></div><button class="ggl" data-a="google">Continue with Google</button><button class="go two" data-a="guest">Play without an account</button><p class="dim">We keep your manager name, your weekly points and a scrambled Google ID. We don't keep your email or photo.${C.privacy ? ` <a href="${esc(C.privacy)}" data-a="link" data-v="${esc(C.privacy)}">Privacy policy</a>` : ''}</p></div>`;
   },
   form(k) {
-    const L = ladder(k); return bar(PACKS[k].n) + `<div class="pad gap"><h1>Pick your shape</h1><p class="dim">${packSquads(k).length} clubs with their 2026/27 squads. You're in ${DIV[L.t]}.</p><div class="forms num">${Object.keys(FORMS).map(f => `<button data-a="form" data-v="${f}">${f}</button>`).join('')}</div><p class="dim">Each spin gives you one club and two of its players. Pick one. Then spin for a manager and a stadium. You have 11 re-spins.</p></div>`;
+    const L = ladder(k); return bar(PACKS[k].n) + `<div class="pad gap"><h1>Pick your shape</h1><p class="dim">${packSquads(k).length} clubs with their 2026/27 squads. You're in ${DIV[L.t]}.</p><div class="forms num">${Object.keys(FORMS).map(f => `<button data-a="form" data-v="${f}">${f}</button>`).join('')}</div><p class="dim">Each spin gives you one club and two of its players. Pick one. Then spin for a manager and a stadium. You get one re-spin for the whole squad.</p></div>`;
   },
   draft(o = {}) {
     const d = cur, left = d.xi.filter(x => x == null).length, hide = d.mode === 'blind', who = d.mode === 'party' ? esc(d.who[d.t]) : '';
     const title = d.mode === 'party' ? who : { season: PACKS[d.k].n, duel: 'Duel', blind: 'Blind XI' }[d.mode];
-    let h = bar(title, `<span class="num">${11 - left}/11</span>`) + pitch(d, { hide, fresh: o.fresh });
+    let h = bar(title, `<span class="num">${11 - left}/11</span>`) + pitch(d, { hide, fresh: o.fresh, sel: o.sel, can: o.sel != null ? openSlots(d, PL[o.sel]) : null });
     if (d.q == null) return h + `<div class="reel" id="reel"><div id="strip">${packSquads(d.k).slice(0, 3).map(s => scarf(s)).join('')}</div></div><div class="pad" style="padding-top:0"><button class="go" data-a="spin">${d.mode === 'party' && o.pass ? `Pass to ${who}, then spin` : 'Spin'}</button></div>`;
-    const s = SQ[d.q];
-    return h + `<div class="club">${ground(d.q)}<div>${kit(s.kit)}<span><b>${esc(s.n)}</b>${esc(STAD[d.q].n)}</span></div></div><div class="pair">${d.two.map(i => PL[i]).map(p => `<button data-a="pick" data-i="${p.i}"><small>${POSN[p.pos[0]]}</small><b>${esc(p.n)}</b><span class="num">${hide ? '?' : p.r}</span></button>`).join('')}</div>${d.rr ? `<div class="pad" style="padding-top:0"><button class="go two2" data-a="respin">Re-spin (${d.rr} left)</button></div>` : ''}`;
+    const s = SQ[d.q], sel = o.sel;
+    return h + `<div class="club">${ground(d.q)}<div>${kit(s.kit)}<span><b>${esc(s.n)}</b>${esc(STAD[d.q].n)}</span></div></div><p class="tip">${sel != null ? `Tap a green spot to place ${esc(PL[sel].s)}` : 'Pick one player'}</p><div class="pair">${d.two.map(i => PL[i]).map(p => `<button data-a="pick" data-i="${p.i}" aria-pressed="${sel === p.i}" style="--a:${s.kit[0]}"><span class="top2"><em>${p.pos[0]}</em><span class="num">${hide ? '?' : p.r}</span></span><b>${esc(p.n)}</b><small>${plays(p, d.form)}</small></button>`).join('')}</div>${respinRow(d, 'respin')}`;
   },
   extra() {
     const d = cur, m = d.mgr == null || !d.mok, c = m ? MGR[d.mgr] : STAD[d.std], has = m ? d.mgr != null : d.std != null, L = poolX(d, m);
     let h = bar(m ? 'Your manager' : 'Your stadium', `<span class="num">${m ? 12 : 13}/13</span>`) + (has && !m ? '' : pitch(d));
     if (!has) return h + `<div class="reel" id="reel"><div id="strip">${L.slice(0, 3).map(tagS).join('')}</div></div><div class="pad" style="padding-top:0"><button class="go" data-a="xspin">Spin for a ${m ? 'manager' : 'stadium'}</button></div>`;
     h += m ? `<div class="pad gap"><h1>${c.n}</h1><p class="dim">Manager of ${esc(SQ[c.q].n)} this season</p></div><div class="three">${['Attack', 'Midfield', 'Defence'].map((n, i) => `<div><b class="num">+${c.b[i]}</b><span class="dim">${n}</span></div>`).join('')}</div>` : ground(c.q, 1) + `<div class="pad gap" style="padding-bottom:0"><h1>${esc(c.n)}</h1><p class="dim">${esc(SQ[c.q].n)}${SQ[c.q].n.includes(c.c) ? '' : ', ' + esc(c.c)}. Holds ${c.cap.toLocaleString('en-GB')}. Home boost ${c.h} out of 5.</p></div>`;
-    return h + `<div class="pad gap"><button class="go" data-a="xkeep">${m ? 'Give them the job' : 'Make it home'}</button>${d.rr ? `<button class="go two" data-a="xagain">Re-spin (${d.rr})</button>` : ''}</div>`;
+    return h + `<div class="pad gap"><button class="go" data-a="xkeep">${m ? 'Give them the job' : 'Make it home'}</button></div>${respinRow(d, 'xagain')}`;
   },
   ready() { const d = cur; return bar('Your XI') + pitch(d) + `<div class="pad gap"><div class="row"><h1>Rated ${avg(d).toFixed(1)}</h1></div><p class="dim">${MGR[d.mgr].n} is in charge and you play at ${STAD[d.std].n}. ${gamesIn(d.k)} games to come.</p><button class="go" data-a="kick">Kick off the season</button></div>`; },
   season(z) {
@@ -167,15 +219,28 @@ const V = {
     const r = z.r, m = r.me, champ = r.pos === 1;
     return `<div class="hero">${champ ? net : ''}<div class="in"><h1 style="${champ ? '' : 'margin-top:44px;'}font-size:clamp(38px,11.500vw,60px)">${champ ? (m.l ? 'Champions' : 'Unbeaten!') : ord(r.pos) + ' place'}</h1><p>${m.w} won, ${m.d} drawn, ${m.l} lost. ${m.gf} scored, ${m.ga} let in.</p><div class="gap"><button class="go" data-a="pack" data-v="${z.d.k}">Play again</button><button class="go two" data-a="sharexi">Share your season</button></div></div></div>
     <div class="three"><div><b class="num">+${r.pts}</b><span class="dim">Ladder points</span></div><div><b class="num">${r.top ? r.top[1] : 0}</b><span class="dim">${r.top ? esc(PL[r.top[0]].s) + ' goals' : 'Goals'}</span></div><div><b class="num">${avg(z.d).toFixed(1)}</b><span class="dim">Team rating</span></div></div>
-    <p class="pad dim" style="padding-top:0">${z.counts ? `That's one of your best three this week. You're ${ord(place(z.d.k))} in ${DIV[lad[z.d.k].t]}.` : `Your best three seasons this week already beat this one. You're ${ord(place(z.d.k))} in ${DIV[lad[z.d.k].t]}.`}</p>${pitch(z.d)}
+    <p class="pad dim" style="padding-top:0">${z.counts ? `That's one of your best three this week. You're ${ord(place(z.d.k))} in ${DIV[lad[z.d.k].t]}.` : `Your best three seasons this week already beat this one. You're ${ord(place(z.d.k))} in ${DIV[lad[z.d.k].t]}.`}</p>${z.done.length ? `<div class="note"><b>Challenge complete</b><br>${z.done.map(esc).join('<br>')}</div>` : ''}${pitch(z.d)}
     <div class="sec"><h2>Final table</h2></div><table><thead><tr><th></th><th class="n">Team</th><th>GD</th><th>Pts</th></tr></thead><tbody>${r.table.map((t, i) => `<tr class="${t.q === 'me' ? 'me' : ''}"><td>${i + 1}</td><td class="n">${t.q === 'me' ? esc(U.name || 'Your XI') : SQ[t.q].n}</td><td>${t.gf - t.ga > 0 ? '+' : ''}${t.gf - t.ga}</td><td><b>${t.p}</b></td></tr>`).join('')}</tbody></table><div class="pad"><button class="go two" data-a="home">Back to the start</button></div>`;
   },
   ladder(k) {
-    k = k || (PACKS[U.lastPack] ? U.lastPack : 'A'); const L = ladder(k), b = boardOf(k, L, weekFrac()), left = 7 - DOW();
-    return `<div class="pad gap"><h1>${DIV[L.t]}</h1><p class="dim">Top three go up${L.t ? ', bottom three go down' : ''}. ${left === 1 ? 'Ends tonight.' : left + ' days left.'} Your best three seasons count.</p><div><label for="lad">League</label><select id="lad">${Object.entries(PACKS).map(([x, p]) => `<option value="${x}" ${x === k ? 'selected' : ''}>${p.n}</option>`).join('')}</select></div></div><table><thead><tr><th></th><th class="n">Manager</th><th>Points</th></tr></thead><tbody>${b.map((x, i) => `<tr class="${x.me ? 'me' : ''} ${i === 3 || (i === 9 && L.t) ? 'cut' : ''}"><td>${i + 1}</td><td class="n">${esc(x.n)}</td><td class="num">${x.p}</td></tr>`).join('')}</tbody></table><p class="pad dim">The other managers are run by the game.</p><div class="pad" style="padding-top:0"><button class="go" data-a="pack" data-v="${k}">Play ${PACKS[k].n}</button></div>`;
+    k = k || (PACKS[U.lastPack] ? U.lastPack : 'A'); const left = 7 - DOW(), ends = left === 1 ? 'Ends tonight' : `${left} days left`, seg = `<div class="seg">${[['week', 'Weekly league'], ['div', 'My divisions']].map(([v, n]) => `<button data-a="week" data-v="${v}" aria-pressed="${board === v}">${n}</button>`).join('')}</div>`;
+    if (board === 'week') {
+      setTimeout(loadWeek);
+      return `<div class="phead"><h1>Weekly league</h1><p>${ends}. Best three seasons count.</p>${seg}</div><div id="wk">${weekHtml()}</div>`;
+    }
+    const L = ladder(k), b = boardOf(k, L, weekFrac());
+    return `<div class="phead"><h1>${DIV[L.t]}</h1><p>${ends}. Top three go up${L.t ? ', bottom three go down' : ''}.</p>${seg}</div><div class="pad" style="padding-bottom:0"><label for="lad">League</label><select id="lad">${Object.entries(PACKS).map(([x, p]) => `<option value="${x}" ${x === k ? 'selected' : ''}>${p.n}</option>`).join('')}</select></div><div class="card" style="margin-top:14px"><table><thead><tr><th></th><th class="n">Manager</th><th>Points</th></tr></thead><tbody>${b.map((x, i) => `<tr class="${x.me ? 'me' : ''} ${i === 3 || (i === 9 && L.t) ? 'cut' : ''}"><td>${i + 1}</td><td class="n">${esc(x.n)}</td><td class="num">${x.p}</td></tr>`).join('')}</tbody></table></div><p class="pad dim">The other managers here are run by the game.</p><div class="pad" style="padding-top:0"><button class="go" data-a="pack" data-v="${k}">Play ${PACKS[k].n}</button></div>`;
   },
-  quests() { const L = QS.map(([n, d, g, f]) => ({ n, d, g, v: Math.min(g, Math.floor(f())) })), c = L.filter(x => x.v >= x.g).length; return `<div class="pad gap"><h1>${c} of ${L.length} quests done</h1></div>` + L.sort((a, b) => (a.v >= a.g) - (b.v >= b.g)).map(x => `<div class="q ${x.v >= x.g ? 'done' : ''}"><div><span>${x.d}</span><span class="num">${x.v}/${x.g}</span></div><p class="dim">${x.n}</p><div class="bar"><i style="width:${x.v / x.g * 100}%"></i></div></div>`).join(''); },
-  me() { const s = [['Seasons', U.seasons], ['Titles', U.titles], ['Goals', U.goals], ['Best streak', U.best], ['Players signed', Object.keys(U.signed).length], ['Duels won', U.dwins]]; return `<div class="pad gap"><h1>${esc(U.name || 'Your manager')}</h1><div><label for="name">Manager name</label><input id="name" maxlength="12" autocomplete="off" value="${esc(U.name)}"></div></div>${[0, 3].map(i => `<div class="three">${s.slice(i, i + 3).map(([n, v]) => `<div><b class="num">${v}</b><span class="dim">${n}</span></div>`).join('')}</div>`).join('')}<p class="pad dim">Netbuster works offline and collects nothing. Your progress lives on this phone only. Squads are from autumn 2026 and player ratings are our own opinion. Stadium pictures are drawings, not photos. This is an independent game with no link to any player, club, league or federation.</p>`; },
+  tasks() {
+    const Q = QS.map(([n, d, g, f]) => ({ n, d, g, v: Math.min(g, Math.floor(f())) })), c = Q.filter(x => x.v >= x.g).length, left = 7 - DOW();
+    return `<div class="phead"><h1>Challenges</h1><p>Finish them to earn points and level up.</p></div><div class="sec"><h2>Today</h2><span class="dim">New set tomorrow</span></div><div class="card">${tasks('d').map(taskRow).join('')}</div><div class="sec"><h2>This week</h2><span class="dim">${left === 1 ? 'Ends tonight' : left + ' days left'}</span></div><div class="card">${tasks('w').map(taskRow).join('')}</div><div class="sec"><h2>Career</h2><span class="dim">${c} of ${Q.length} done</span></div><div class="card">${Q.sort((a, b) => (a.v >= a.g) - (b.v >= b.g)).map(x => `<div class="q ${x.v >= x.g ? 'done' : ''}"><div><span>${x.d}</span><span class="num">${x.v}/${x.g}</span></div><div class="bar"><i style="width:${x.v / x.g * 100}%"></i></div></div>`).join('')}</div>`;
+  },
+  me() {
+    const s = [['Seasons', U.seasons], ['Titles', U.titles], ['Goals', U.goals], ['Best streak', U.best], ['Players signed', Object.keys(U.signed).length], ['Duels won', U.dwins]], lv = level(); sure = 0;
+    return `<div class="phead"><div class="who big">${kit(MINE)}<span><b>${esc(U.name || 'Your manager')}</b><small>Level ${lv.n}, ${lv.to - lv.have} points to level ${lv.n + 1}</small></span></div><div class="bar" style="background:#5a2a7a"><i style="background:var(--go);width:${lv.have / lv.to * 100}%"></i></div></div><div class="card" style="margin-top:16px">${[0, 3].map(i => `<div class="three">${s.slice(i, i + 3).map(([n, v]) => `<div><b class="num">${v}</b><span class="dim">${n}</span></div>`).join('')}</div>`).join('')}</div><div class="pad"><label for="name">Manager name</label><input id="name" maxlength="12" autocomplete="off" value="${esc(U.name)}"></div>
+    <div class="sec"><h2>Account</h2></div><div class="pad gap" style="padding-top:0">${me ? `<p class="dim">Signed in with Google. You're in the weekly league.</p><button class="go two" data-a="signout">Sign out</button><button class="go two" data-a="del" id="del" style="color:#b30d4f">Delete my account</button>` : '<p class="dim">Playing without an account.</p><button class="go two" data-a="signin">Sign up with Google</button>'}</div>
+    <p class="pad dim">Squads are from autumn 2026. Player ratings, and the other positions a player can fill, are our own estimates. Stadium pictures are drawings. Netbuster is independent and has no link to any player, club, league or federation.</p>`;
+  },
   duels() {
     return bar('Duel a friend') + `<div class="pad gap"><h1>Same spins, two managers</h1><p class="dim">Draft a team and send the code. Your friend drafts from the same run of teams, then you meet over two legs.</p><button class="go" data-a="newduel">Start a duel</button><div><label for="code">Got a code? Paste it here</label><input id="code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Duel code"></div><button class="go two" data-a="usecode">Play this code</button></div>${duels.length ? `<div class="sec"><h2>Your duels</h2></div>${duels.slice(0, 15).map((x, i) => `<button class="res" style="width:100%" data-a="seeduel" data-i="${i}"><i class="${x.w == null ? '' : x.w ? 'W' : 'L'}">${x.w == null ? '…' : x.w ? 'W' : 'L'}</i><span>${x.w == null ? 'Waiting for a reply' : 'Against ' + esc(x.o)}</span><b class="num">${x.a || 'Send code'}</b></button>`).join('')}` : ''}`;
   },
@@ -240,9 +305,9 @@ function finishDuel(d, o, rec) {
 /* play */
 let run = 0, timer = null; const stop = () => { run++; clearTimeout(timer); timer = null; };
 const start = d => { cur = d; save('cur', cur); show('draft', { pass: d.mode === 'party' }); };
-const strip = d => ({ mode: d.mode, k: d.k, form: d.form, seed: d.seed, xi: d.xi, mgr: d.mgr, std: d.std });
+const strip = d => ({ spun: d.spun, mode: d.mode, k: d.k, form: d.form, seed: d.seed, xi: d.xi, mgr: d.mgr, std: d.std });
 function spin(again) {
-  const d = cur; if (d.q != null && !again) return; if (again) { d.rr--; d.q = null; app.innerHTML = V.draft(); } const q = draw(d);
+  const d = cur; if (d.q != null && !again) return; if (again) { d.rr--; d.spun = 1; d.q = null; app.innerHTML = V.draft(); } const q = draw(d);
   const all = shuffle(packSquads(d.k), Math.random), run = Array.from({ length: 19 }, (_, i) => all[i % all.length]); run[17] = SQ[q];
   d.q = q; d.two = offer(d, q); save('cur', d); const st = $('strip'), btn = app.querySelector('[data-a=spin]'); btn.disabled = true; st.innerHTML = run.map(s => scarf(s)).join('');
   if (calm) return show('draft', {});
@@ -255,10 +320,10 @@ function put(i, slot) {
   save('cur', d); if (!full) return show('draft', { fresh: slot });
   if (d.mode === 'season' || d.mode === 'duel') return show('extra');
   cur = null; save('cur', null);
-  if (d.mode === 'blind') { daily.blind = d.xi.reduce((t, x) => t + PL[x].r, 0); daily.bd = strip(d); U.dailies++; U.blinds = (U.blinds || 0) + 1; U.blind = Math.max(U.blind, daily.blind); played(); return show('blindend'); }
+  if (d.mode === 'blind') { daily.blind = d.xi.reduce((t, x) => t + PL[x].r, 0); daily.bd = strip(d); U.dailies++; U.xp += 30; U.blinds = (U.blinds || 0) + 1; U.blind = Math.max(U.blind, daily.blind); played(); return show('blindend'); }
 }
 function xspin(redo) {
-  const d = cur, m = d.mgr == null || !d.mok, L = poolX(d, m), k = m ? 'mgr' : 'std'; if (redo) { d.rr--; d[k] = null; app.innerHTML = V.extra(); }
+  const d = cur, m = d.mgr == null || !d.mok, L = poolX(d, m), k = m ? 'mgr' : 'std'; if (redo) { d.rr--; d.spun = 1; d[k] = null; app.innerHTML = V.extra(); }
   let x; do x = L[Math.floor(rand(d.seed, 900 + d.c++) * L.length)]; while (x.q === d.was && L.length > 1); d.was = x.q; d[k] = x.q; save('cur', d);
   if (calm) return show('extra'); const run = Array.from({ length: 19 }, () => L[Math.floor(Math.random() * L.length)]); run[17] = x;
   app.querySelector('[data-a=xspin]').disabled = true; $('strip').innerHTML = run.map(tagS).join(''); roll();
@@ -274,8 +339,8 @@ function xkeep() {
 function kick() {
   const d = strip(cur), r = season(d, newSeed()), L = ladder(d.k); cur = null; save('cur', null);
   L.b.push(r.pts); L.b.sort((a, b) => b - a); L.b.length = Math.min(3, L.b.length); const counts = L.b.includes(r.pts);
-  U.seasons++; U.titles += r.pos === 1; U.unbeaten += r.me.l <= 3; U.goals += r.me.gf; U.packs[d.k] = 1; U.lastPack = d.k; U.maxr = Math.max(U.maxr, avg(d)); d.xi.forEach(i => U.signed[PL[i].n] = 1); played();
-  last = { r, d, counts, i: 0, fast: false }; if (calm) return show('end', last); game();
+  U.seasons++; U.titles += r.pos === 1; U.unbeaten += r.me.l <= 3; U.goals += r.me.gf; U.packs[d.k] = 1; U.lastPack = d.k; U.maxr = Math.max(U.maxr, avg(d)); U.xp += Math.round(r.pts / 10); const done = runTasks({ r, d, k: d.k }); pend.push({ pts: r.pts, k: d.k, w: weekNo() }); pend = me ? pend.slice(-20) : []; save('pend', pend); flush(); d.xi.forEach(i => U.signed[PL[i].n] = 1); played();
+  last = { r, d, counts, done, i: 0, fast: false }; if (calm) return show('end', last); game();
 }
 // one match: the clock runs, each goal is played out, then on to the next
 function game() {
@@ -305,14 +370,22 @@ const A = {
   tab: d => show(d.v), home: goHome, duels: () => show('duels'), party: () => show('party'),
   resume: () => cur.xi.includes(null) ? show('draft', { pass: cur.mode === 'party' }) : show(cur.sok ? 'ready' : 'extra'),
   pack: d => { U.lastPack = d.v; save('user', U); show('form', d.v); },
-  form: d => start(newDraft({ mode: 'season', k: arg, form: d.v, seed: newSeed(), rr: 11, mgr: null, std: null })),
+  form: d => start(newDraft({ mode: 'season', k: arg, form: d.v, seed: newSeed(), rr: 1, ad: 0, spun: 0, mgr: null, std: null })),
   xspin: () => xspin(), xagain: () => xspin(true), xkeep, spin: () => spin(), respin: () => spin(true), kick,
-  pick: d => { const p = PL[+d.i], o = openSlots(cur, p), f = FORMS[cur.form]; put(p.i, o.find(i => f[i] === p.pos[0]) ?? o[0]); },
+  pick: d => { const p = PL[+d.i], o = openSlots(cur, p); if (new Set(o.map(i => FORMS[cur.form][i])).size === 1) return put(p.i, o[0]); held = p.i; app.innerHTML = V.draft({ sel: held }); if (app.querySelector('.pitch').getBoundingClientRect().top < 0) scrollTo({ top: 0, behavior: calm ? 'auto' : 'smooth' }); },
+  place: d => put(held, +d.i),
+  advert: d => advert(d.v), leagues: () => show('leagues'), link: d => openUrl(d.v), song: () => openUrl(C.song.url),
+  guest: () => { U.seen = 1; keep(); deep = false; show('home'); }, signin: () => show('signin'),
+  google: () => { if (!C.api || !C.google) return toast("Google sign-in isn't switched on yet. Play without an account for now."); if (!clean(U.name)) { $('name').focus(); return toast('Add a manager name first.'); } if (droid?.signIn) droid.signIn(C.google); else toast('Google sign-in works in the Android app.'); },
+  signout: () => { me = null; save('session', null); show('me'); },
+  del: async () => { if (!sure) { sure = 1; $('del').textContent = 'Tap again to delete for good'; return; } sure = 0; try { await api({ a: 'delete' }); me = null; pend = []; save('session', null); save('pend', pend); toast('Your account and scores are deleted.'); show('me'); } catch { toast("Couldn't reach the server. Try again."); } },
+  week: d => { board = d.v; show('ladder', arg); },
+  taskgo: d => { U.lastPack = d.v; save('user', U); show('form', d.v); },
   fast: () => { last.fast = !last.fast; app.querySelector('[data-a=fast]').textContent = last.fast ? 'Normal speed' : 'Speed up'; }, skip: () => { run++; stop(); show('end', last); },
   daily: d => { if (d.v === 'blind') { if (daily.blind != null) return show('blindend'); if (cur?.mode === 'blind' && cur.day === dayNo()) return show('draft'); if (cur) toast('This replaces the draft you had open.'); const r = rng(dayNo() * 4127 + 3); start(newDraft({ mode: 'blind', day: dayNo(), k: 'ZACEGI'[Math.floor(r() * 6)], form: '4-3-3', seed: Math.floor(r() * 1e7) })); } else show(d.v); },
-  guess: d => { const z = puz(), q = +d.i; z.g.push(q); if (q === z.q || z.n === 6) { z.done = true; z.won = q === z.q; daily.sheet = z.won ? 7 - z.n : 0; U.dailies++; played(); } else z.n++; keep(); show('sheet', null, true); },
+  guess: d => { const z = puz(), q = +d.i; z.g.push(q); if (q === z.q || z.n === 6) { z.done = true; z.won = q === z.q; daily.sheet = z.won ? 7 - z.n : 0; U.dailies++; U.xp += 30; played(); } else z.n++; keep(); show('sheet', null, true); },
   oddpick: d => { const z = oddZ(); z.pick = +d.i; if (z.pick === z.rs[z.i].x) z.score++; keep(); show('odd', null, true); },
-  oddnext: () => { const z = oddZ(); z.pick = null; if (z.i === 7) { z.done = true; daily.odd = z.score; U.dailies++; U.perfect += z.score === 8; played(); } else z.i++; keep(); show('odd'); },
+  oddnext: () => { const z = oddZ(); z.pick = null; if (z.i === 7) { z.done = true; daily.odd = z.score; U.dailies++; U.xp += 30; U.perfect += z.score === 8; played(); } else z.i++; keep(); show('odd'); },
   newduel: () => { const r = Math.random; start(newDraft({ mode: 'duel', k: 'ZACEGIKLMN'[Math.floor(r() * 10)], form: '4-3-3', seed: newSeed(), mgr: null, std: null })); },
   usecode: () => { const o = decode($('code').value); if (!o) return toast("That code doesn't look right. Copy the whole thing and try again."); const rec = duels.find(x => x.d.seed === o.seed); if (rec) return rec.d.xi.join() === o.xi.join() ? toast("That's your own code. Send it to a friend.") : finishDuel(rec.d, o, rec); start(newDraft({ mode: 'duel', k: o.k, form: o.form, seed: o.seed, mgr: null, std: null, o: { form: o.form, xi: o.xi, mgr: o.mgr, std: o.std, name: o.name } })); },
   seeduel: d => { const x = duels[+d.i]; x.w == null ? show('sent', x) : show('tie', { t: settle(x.d, x.od), a: x.d, b: x.od, on: x.o, code: x.code }); },
@@ -321,9 +394,9 @@ const A = {
   sharepuz: d => share('Netbuster ' + d.v),
   goparty: d => { const who = [1, 2, 3, 4].map(i => $('p' + i).value.trim()).filter(Boolean); if (who.length < 2) return toast('Add at least two names.'); const all = who.map(() => ({ xi: Array(11).fill(null), used: [] })); start(newDraft({ mode: 'party', k: $('plg').value, form: '4-3-3', seed: newSeed(), who, t: 0, all, xi: all[0].xi, used: all[0].used })); }
 };
-document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) A[b.dataset.a](b.dataset); });
+document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b?.tagName === 'A') e.preventDefault(); if (b && !b.disabled) A[b.dataset.a](b.dataset); });
 document.addEventListener('input', e => { if (e.target.id === 'name') { U.name = clean(e.target.value); save('user', U); } });
-document.addEventListener('change', e => { if (e.target.id === 'lad') show('ladder', e.target.value); });
+document.addEventListener('change', e => { if (e.target.id === 'name' && me) api({ a: 'name', name: clean(U.name) }).catch(() => {}); if (e.target.id === 'lad') show('ladder', e.target.value); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && daily.d !== dayNo()) { daily = { d: dayNo() }; if (view in TABS) show(view); } });
-show('home');
+if (U.seen || U.seasons) show('home'); else { $('nav').parentElement.hidden = true; view = 'signin'; app.innerHTML = V.signin(); } flush();
 }

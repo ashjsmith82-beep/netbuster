@@ -2,7 +2,9 @@ package com.netbuster.draft;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
+import android.os.CancellationSignal;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -13,9 +15,20 @@ import android.widget.FrameLayout;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.credentials.Credential;
+import androidx.credentials.CredentialManager;
+import androidx.credentials.CredentialManagerCallback;
+import androidx.credentials.CustomCredential;
+import androidx.credentials.GetCredentialRequest;
+import androidx.credentials.GetCredentialResponse;
+import androidx.credentials.exceptions.GetCredentialCancellationException;
+import androidx.credentials.exceptions.GetCredentialException;
 import androidx.webkit.WebViewAssetLoader;
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption;
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential;
+import org.json.JSONObject;
 
-/** Shows the game, which is bundled inside the app. Nothing is loaded from the internet. */
+/** Shows the game, which is bundled inside the app. Only the weekly league goes online. */
 public class MainActivity extends Activity {
     private static final String HOME = "https://appassets.androidplatform.net/assets/index.html";
     private WebView web;
@@ -68,7 +81,53 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
+    private void signedIn(String token, String error) {
+        String t = token == null ? "null" : JSONObject.quote(token);
+        String e = error == null ? "null" : JSONObject.quote(error);
+        web.evaluateJavascript("nbGoogle(" + t + "," + e + ")", null);
+    }
+
     private class Bridge {
+        /** Opens Google's own account picker and hands the sign-in token to the game. */
+        @JavascriptInterface
+        public void signIn(String clientId) {
+            runOnUiThread(() -> {
+                GetCredentialRequest req = new GetCredentialRequest.Builder()
+                        .addCredentialOption(new GetSignInWithGoogleOption.Builder(clientId).build()).build();
+                CredentialManager.create(MainActivity.this).getCredentialAsync(MainActivity.this, req,
+                        new CancellationSignal(), getMainExecutor(),
+                        new CredentialManagerCallback<GetCredentialResponse, GetCredentialException>() {
+                            @Override
+                            public void onResult(GetCredentialResponse res) {
+                                Credential c = res.getCredential();
+                                if (c instanceof CustomCredential
+                                        && GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL.equals(c.getType())) {
+                                    signedIn(GoogleIdTokenCredential.createFrom(c.getData()).getIdToken(), null);
+                                } else {
+                                    signedIn(null, "failed");
+                                }
+                            }
+
+                            @Override
+                            public void onError(GetCredentialException e) {
+                                signedIn(null, e instanceof GetCredentialCancellationException ? "cancel" : "failed");
+                            }
+                        });
+            });
+        }
+
+        /** Opens a web link, such as the song on Spotify, outside the game. */
+        @JavascriptInterface
+        public void openUrl(String url) {
+            if (!url.startsWith("https://")) return;
+            runOnUiThread(() -> {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                } catch (android.content.ActivityNotFoundException ignored) {
+                }
+            });
+        }
+
         @JavascriptInterface
         public void share(String text) {
             Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);

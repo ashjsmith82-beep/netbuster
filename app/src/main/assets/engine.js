@@ -3,8 +3,10 @@ const FORMS = { '4-3-3': 'GK RB CB CB LB DM CM CM RW ST LW', '4-4-2': 'GK RB CB 
 Object.keys(FORMS).forEach(k => FORMS[k] = FORMS[k].split(' '));
 // where each slot stands on the pitch: x%, y% from the top
 const SPOTS = { '4-3-3': [[50,91],[87,71],[63,76],[37,76],[13,71],[50,56],[74,44],[26,44],[84,20],[50,13],[16,20]], '4-4-2': [[50,91],[87,71],[63,76],[37,76],[13,71],[87,41],[62,47],[38,47],[13,41],[66,14],[34,14]], '4-2-3-1': [[50,91],[87,71],[63,76],[37,76],[13,71],[34,55],[66,55],[86,31],[50,34],[14,31],[50,11]], '3-5-2': [[50,91],[76,74],[50,76],[24,74],[88,49],[50,57],[70,42],[12,49],[36,36],[66,13],[34,13]] };
-const ACC = { GK: ['GK'], RB: ['RB'], LB: ['LB'], CB: ['CB'], DM: ['DM', 'CM'], CM: ['CM', 'DM', 'AM'], AM: ['AM', 'CM'], RW: ['RW', 'LW'], LW: ['LW', 'RW'], ST: ['ST'], RWB: ['RB', 'RW'], LWB: ['LB', 'LW'] };
-const fits = (p, slot) => p.pos.some(x => ACC[slot].includes(x));
+// what each spot on the pitch accepts, and how many rating points a player loses there
+const PEN = { GK: { GK: 0 }, RB: { RB: 0 }, LB: { LB: 0 }, CB: { CB: 0 }, DM: { DM: 0, CM: 1 }, CM: { CM: 0, DM: 1, AM: 1 }, AM: { AM: 0, CM: 2, RW: 2, LW: 2 }, RW: { RW: 0, LW: 1, AM: 2 }, LW: { LW: 0, RW: 1, AM: 2 }, ST: { ST: 0, RW: 3, LW: 3 }, RWB: { RB: 0, RW: 2 }, LWB: { LB: 0, LW: 2 } };
+const fits = (p, slot) => p.pos[0] in PEN[slot];
+const eff = (i, slot) => PL[i].r - (PEN[slot][PL[i].pos[0]] ?? 6);
 const rand = (seed, k = 0) => { let t = (Math.imul(seed | 0, 2654435761) + Math.imul(k + 1, 1597334677)) | 0; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const rng = seed => { let k = 0; return () => rand(seed, k++); };
 const shuffle = (a, r) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -31,17 +33,18 @@ const newDraft = o => ({ xi: Array(11).fill(null), used: [], c: 0, rr: 0, q: nul
 // a side's strongest line-up; if a role is empty the best spare outfielder fills in, slightly out of position
 const bestXI = q => Object.keys(FORMS).map(form => {
   const d = { form, xi: Array(11).fill(null), off: 0 }, ps = [...SQ[q].ps].sort((a, b) => b.r - a.r);
-  ps.forEach(p => { const o = openSlots(d, p); if (o.length) d.xi[o[0]] = p.i; });
+  ps.forEach(p => { const o = openSlots(d, p).filter(n => PEN[FORMS[form][n]][p.pos[0]] === 0); if (o.length) d.xi[o[0]] = p.i; });
+  ps.forEach(p => { if (d.xi.includes(p.i)) return; const o = openSlots(d, p); if (o.length) d.xi[o[0]] = p.i; });
   d.xi.forEach((x, i) => { if (x == null) { const p = ps.find(p => !d.xi.includes(p.i) && p.pos[0] !== 'GK'); if (p) { d.xi[i] = p.i; d.off++; } } });
   return d;
 }).sort((a, b) => a.off - b.off || avg(b) - avg(a))[0];
 function power(d) {
   const g = { A: [0, 0], M: [0, 0], D: [0, 0] }, W = { GK: { D: 1.6 }, RB: { D: 1, A: .15 }, LB: { D: 1, A: .15 }, CB: { D: 1.2 }, RWB: { D: .7, A: .4 }, LWB: { D: .7, A: .4 }, DM: { D: .5, M: 1.1 }, CM: { M: 1.2 }, AM: { M: .7, A: .8 }, RW: { A: 1, M: .2 }, LW: { A: 1, M: .2 }, ST: { A: 1.4 } };
-  d.xi.forEach((i, n) => { const r = i == null ? 70 : PL[i].r; Object.entries(W[FORMS[d.form][n]]).forEach(([k, w]) => { g[k][0] += r * w; g[k][1] += w; }); });
+  d.xi.forEach((i, n) => { const r = i == null ? 60 : eff(i, FORMS[d.form][n]); Object.entries(W[FORMS[d.form][n]]).forEach(([k, w]) => { g[k][0] += r * w; g[k][1] += w; }); });
   const b = MGR[d.mgr]?.b || [0, 0, 0], f = .55; // manager boost
   return { A: g.A[0] / g.A[1] + b[0] * f, M: g.M[0] / g.M[1] + b[1] * f, D: g.D[0] / g.D[1] + b[2] * f, h: STAD[d.std]?.h || 3 };
 }
-const EDGE = {"Z":-1.4,"A":-2.1,"B":-0.1,"C":-2.7,"D":0.1,"E":-2.1,"F":-0.1,"G":-1.9,"H":0.1,"I":-1.4,"J":0.1,"K":-2.5,"L":-1.9,"M":0.5,"N":-1.4,"O":-2.1,"P":-2.7}, POW = {}; // EDGE: how much better drilled the real clubs are, set per league by check.js
+const EDGE = {"Z":-1,"A":-2.1,"B":-1,"C":-2.7,"D":-1,"E":-3,"F":-1.6,"G":-2.1,"H":-0.1,"I":-1.9,"J":-1,"K":-2.3,"L":-1.2,"M":-1.2,"N":-1,"O":-2.7,"P":-1.2}, POW = {}; // EDGE: how much better drilled the real clubs are, set per league by check.js
  const squadPower = (q, k = '') => { const p = POW[q] ||= power(bestXI(q)), e = EDGE[k] || 0; return { A: p.A + e, M: p.M + e, D: p.D + e, h: STAD[q].h }; };
 const xg = (a, b, home) => 1.32 * Math.exp((a.A * .6 + a.M * .4 - b.D * .7 - b.M * .3) * .052) * (home ? 1.03 + a.h * .03 : .92);
 const poisson = (l, r) => { let k = 0, p = Math.exp(-l), s = p, u = r(); while (u > s && k < 9) { k++; p *= l / k; s += p; } return k; };
@@ -75,5 +78,5 @@ function tie(a, b, seed) {
   let pens = null; if (agg[0] === agg[1]) pens = r() < .5 ? [5, 4] : [4, 5];
   return { l1, l2, agg, pens, win: (pens || agg)[0] > (pens || agg)[1] };
 }
-const avg = d => d.xi.reduce((t, i) => t + PL[i].r, 0) / 11;
-if (typeof module !== 'undefined') module.exports = { FORMS, SPOTS, ACC, fits, rand, rng, shuffle, packSquads, openSlots, taken, pickable, draw, newDraft, bestXI, power, squadPower, season, tie, avg };
+const avg = d => d.xi.reduce((t, i, n) => t + eff(i, FORMS[d.form][n]), 0) / 11;
+if (typeof module !== 'undefined') module.exports = { FORMS, SPOTS, fits, rand, rng, shuffle, packSquads, openSlots, taken, pickable, draw, newDraft, bestXI, power, squadPower, season, tie, avg };

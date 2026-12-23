@@ -1,27 +1,27 @@
 # Netbuster: Google Play listing
 
 **App name (30 max):** Netbuster: Football Draft
-**Short description (80 max):** Spin great teams, draft your XI and see if you can win the league.
+**Short description (80 max):** Draft this season's players, pick a stadium and try to win the league.
 **Category:** Game, Sports
 **Free, no adverts, no in-app purchases**
 
 **Full description**
 
-Spin a great football team. Pick one player. Do it eleven times and see how far your XI can go.
+Spin a club. Choose between two of its players. Do it eleven times and see how far your XI can go.
 
-Netbuster is a football draft game built on 106 real squads from 1962 to 2024.
+Netbuster is a football draft game built on 298 clubs with their 2026/27 squads.
 
 DRAFT YOUR XI
-Choose a shape, spin a team and take one player. You get 11 re-spins to use whenever you like. Then spin for a manager and a stadium.
+Choose a shape, spin a club and pick one of two players. You get 11 re-spins to use whenever you like. Then spin for a manager and a stadium.
 
 PLAY THE SEASON
-Your team plays every side in the league, match by match. Finish near the top to climb eight divisions, from Park Pitch to the Hall of Fame.
+Your team plays every side in the league, and you see every goal go in. Finish near the top to climb eight divisions, from Park Pitch to the Hall of Fame.
 
-11 LEAGUES
-England, Spain, Italy, Germany, France, Netherlands, Portugal, Scotland, Rest of Europe, European Nights and World Stage.
+17 LEAGUES
+Top divisions in England, Spain, Italy, Germany, France, the Netherlands, Portugal, Belgium, Turkey, Greece and Scotland, second divisions in the big five, and Europe's elite.
 
 THREE NEW PUZZLES A DAY
-Team Sheet: name the side from its players. Odd Man Out: spot who wasn't in the squad. Blind XI: draft with the ratings hidden.
+Team Sheet: name the club from its players. Odd Man Out: spot who doesn't play there. Blind XI: draft with the ratings hidden.
 
 PLAY YOUR MATES
 Send a duel code and draft from the same spins, or pass one phone round for a party draft.

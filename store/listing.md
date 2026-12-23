@@ -1,7 +1,7 @@
 # Netbuster: Google Play listing
 
 **App name (30 max):** Netbuster: Football Draft
-**Short description (80 max):** Draft this season's players, pick a stadium and try to win the league.
+**Short description (80 max):** Roll a formation, draft this season's players and win the league. No limits.
 **Category:** Game, Sports
 **Free, no adverts, no in-app purchases**
 
@@ -12,24 +12,24 @@ Spin a club. Choose between two of its players. Do it eleven times and see how f
 Netbuster is a football draft game built on 298 clubs with their 2026/27 squads.
 
 DRAFT YOUR XI
-Choose a shape, spin a club and pick one of two players. Then choose where he plays. You get one re-spin per squad. Then spin for a manager and a stadium.
+Roll for a formation, spin a club and pick anyone from its whole squad. Choose where he plays. Then spin for a manager and a stadium, and set your tactics.
 
-PLAY THE SEASON
-Your team plays every side in the league, and you see every goal go in. Finish near the top to climb eight divisions, from Park Pitch to the Hall of Fame.
+WATCH EVERY GOAL
+Play a full season with a live table, and climb eight divisions from Park Pitch to the Hall of Fame. Fill your trophy cabinet along the way.
 
-17 LEAGUES
-Top divisions in England, Spain, Italy, Germany, France, the Netherlands, Portugal, Belgium, Turkey, Greece and Scotland, second divisions in the big five, and Europe's elite.
+18 LEAGUES
+Top divisions in England, Spain, Italy, Germany, France, the Netherlands, Portugal, Belgium, Turkey, Greece and Scotland, second divisions in the big five, Europe's elite and a 25-nation World Draft.
 
-THREE NEW PUZZLES A DAY
-Team Sheet: name the club from its players. Odd Man Out: spot who doesn't play there. Blind XI: draft with the ratings hidden.
+SIX FREE PUZZLES A DAY
+Team Sheet, Odd Man Out, Blind XI, Bigger Ground, In the Dugout and Mystery Club.
+
+MAKE IT YOURS
+Design your own kit, collect every player in the sticker album, and take on new challenges every day and every week.
 
 PLAY YOUR MATES
 Send a duel code and draft from the same spins, or pass one phone round for a party draft.
 
-WEEKLY LEAGUE AND CHALLENGES
-Take on new challenges every day and every week, and sign in with Google to join the weekly league.
-
-Plays offline. An account is optional.
+No energy bar. No waiting. Play as many seasons as you like, even offline.
 
 Netbuster is independent and is not affiliated with or endorsed by any player, club, league or federation. Ratings are our own opinion.
 

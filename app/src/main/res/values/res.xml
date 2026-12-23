@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Netbuster</string>
-    <color name="claret">#37104F</color>
+    <color name="claret">#170726</color>
     <color name="ic_bg">#37104F</color>
     <style name="App" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/claret</item>

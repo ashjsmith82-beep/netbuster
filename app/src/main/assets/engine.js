@@ -1,8 +1,8 @@
 // Rules: positions, the draw, and match simulation. No screen code in here.
-const FORMS = { '4-3-3': 'GK RB CB CB LB DM CM CM RW ST LW', '4-4-2': 'GK RB CB CB LB RW CM CM LW ST ST', '4-2-3-1': 'GK RB CB CB LB DM CM RW AM LW ST', '3-5-2': 'GK CB CB CB RWB DM CM LWB AM ST ST' };
+const FORMS = { '4-3-3': 'GK RB CB CB LB DM CM CM RW ST LW', '4-4-2': 'GK RB CB CB LB RW CM CM LW ST ST', '4-2-3-1': 'GK RB CB CB LB DM CM RW AM LW ST', '3-5-2': 'GK CB CB CB RWB DM CM LWB AM ST ST', '3-4-3': 'GK CB CB CB RWB CM CM LWB RW ST LW', '5-3-2': 'GK CB CB CB RWB DM CM CM LWB ST ST', '4-3-1-2': 'GK RB CB CB LB DM CM CM AM ST ST' };
 Object.keys(FORMS).forEach(k => FORMS[k] = FORMS[k].split(' '));
 // where each slot stands on the pitch: x%, y% from the top
-const SPOTS = { '4-3-3': [[50,91],[87,71],[63,76],[37,76],[13,71],[50,56],[74,44],[26,44],[84,20],[50,13],[16,20]], '4-4-2': [[50,91],[87,71],[63,76],[37,76],[13,71],[87,41],[62,47],[38,47],[13,41],[66,14],[34,14]], '4-2-3-1': [[50,91],[87,71],[63,76],[37,76],[13,71],[34,55],[66,55],[86,31],[50,34],[14,31],[50,11]], '3-5-2': [[50,91],[76,74],[50,76],[24,74],[88,49],[50,57],[70,42],[12,49],[36,36],[66,13],[34,13]] };
+const SPOTS = { '4-3-3': [[50,88],[87,71],[63,73],[37,73],[13,71],[50,56],[74,44],[26,44],[84,20],[50,13],[16,20]], '4-4-2': [[50,88],[87,71],[63,73],[37,73],[13,71],[87,41],[62,47],[38,47],[13,41],[66,14],[34,14]], '4-2-3-1': [[50,88],[87,71],[63,73],[37,73],[13,71],[34,55],[66,55],[86,31],[50,34],[14,31],[50,11]], '3-5-2': [[50,88],[76,74],[50,69],[24,74],[88,49],[50,57],[70,42],[12,49],[36,36],[66,13],[34,13]], '3-4-3': [[50,88],[76,74],[50,69],[24,74],[88,47],[63,50],[37,50],[12,47],[82,20],[50,13],[18,20]], '5-3-2': [[50,88],[72,76],[50,69],[28,76],[89,62],[50,56],[71,42],[29,42],[11,62],[66,14],[34,14]], '4-3-1-2': [[50,88],[87,71],[63,73],[37,73],[13,71],[50,58],[76,48],[24,48],[50,33],[68,13],[32,13]] };
 // what each spot on the pitch accepts, and how many rating points a player loses there
 const PEN = { GK: { GK: 0 }, RB: { RB: 0 }, LB: { LB: 0 }, CB: { CB: 0 }, DM: { DM: 0, CM: 1 }, CM: { CM: 0, DM: 1, AM: 1 }, AM: { AM: 0, CM: 2, RW: 2, LW: 2 }, RW: { RW: 0, LW: 1, AM: 2 }, LW: { LW: 0, RW: 1, AM: 2 }, ST: { ST: 0, RW: 3, LW: 3 }, RWB: { RB: 0, RW: 2 }, LWB: { LB: 0, LW: 2 } };
 const fits = (p, slot) => p.pos[0] in PEN[slot];
@@ -13,12 +13,6 @@ const shuffle = (a, r) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) {
 const packSquads = k => SQ.filter(s => s.k.includes(k));
 const openSlots = (d, p) => FORMS[d.form].map((s, i) => i).filter(i => d.xi[i] == null && fits(p, FORMS[d.form][i]));
 const taken = (d, p) => d.xi.some(i => i != null && PL[i].n === p.n);
-// the two players on offer: both useful, and from different positions where the squad allows
-function offer(d, q) {
-  const l = pickable(d, q).sort((a, b) => b.r - a.r), n = Math.min(l.length, 9), a = l[Math.floor(rand(d.seed, d.c++) * n)];
-  let rest = l.slice(0, n).filter(p => p !== a && p.pos[0] !== a.pos[0]); if (!rest.length) rest = l.filter(p => p !== a);
-  return rest.length ? [a.i, rest[Math.floor(rand(d.seed, d.c++) * rest.length)].i] : [a.i];
-}
 const pickable = (d, q) => SQ[q].ps.filter(p => !taken(d, p) && openSlots(d, p).length);
 // next team out of the hat: skips any that couldn't help, and repeats only once every team has come up
 function draw(d) {
@@ -41,11 +35,11 @@ const bestXI = q => Object.keys(FORMS).map(form => {
 function power(d) {
   const g = { A: [0, 0], M: [0, 0], D: [0, 0] }, W = { GK: { D: 1.6 }, RB: { D: 1, A: .15 }, LB: { D: 1, A: .15 }, CB: { D: 1.2 }, RWB: { D: .7, A: .4 }, LWB: { D: .7, A: .4 }, DM: { D: .5, M: 1.1 }, CM: { M: 1.2 }, AM: { M: .7, A: .8 }, RW: { A: 1, M: .2 }, LW: { A: 1, M: .2 }, ST: { A: 1.4 } };
   d.xi.forEach((i, n) => { const r = i == null ? 60 : eff(i, FORMS[d.form][n]); Object.entries(W[FORMS[d.form][n]]).forEach(([k, w]) => { g[k][0] += r * w; g[k][1] += w; }); });
-  const b = MGR[d.mgr]?.b || [0, 0, 0], f = .55; // manager boost
-  return { A: g.A[0] / g.A[1] + b[0] * f, M: g.M[0] / g.M[1] + b[1] * f, D: g.D[0] / g.D[1] + b[2] * f, h: STAD[d.std]?.h || 3 };
+  const b = MGR[d.mgr]?.b || [0, 0, 0], f = .55, t = { a: [2.2, 0, -2.2], d: [-2.2, 0, 2.2] }[d.tac] || [0, 0, 0]; // manager boost and tactics
+  return { A: g.A[0] / g.A[1] + b[0] * f + t[0], M: g.M[0] / g.M[1] + b[1] * f, D: g.D[0] / g.D[1] + b[2] * f + t[2], h: STAD[d.std]?.h || 3 };
 }
-const EDGE = {"Z":-1,"A":-2.1,"B":-1,"C":-2.7,"D":-1,"E":-3,"F":-1.6,"G":-2.1,"H":-0.1,"I":-1.9,"J":-1,"K":-2.3,"L":-1.2,"M":-1.2,"N":-1,"O":-2.7,"P":-1.2}, POW = {}; // EDGE: how much better drilled the real clubs are, set per league by check.js
- const squadPower = (q, k = '') => { const p = POW[q] ||= power(bestXI(q)), e = EDGE[k] || 0; return { A: p.A + e, M: p.M + e, D: p.D + e, h: STAD[q].h }; };
+const EDGE = {"Y": 0.2, "Z": -0.7, "A": -1.6, "B": -0.9, "C": -2.2, "D": 0.0, "E": -3.5, "F": -0.5, "G": -2.4, "H": 0.2, "I": -0.7, "J": 0.0, "K": -3.1, "L": -1.3, "M": 0.2, "N": -4.2, "O": -2.7, "P": -3.1}, POW = {}; // EDGE: how much better drilled the real clubs are, set per league by check.js
+ const squadPower = (q, k = '') => { const p = POW[q] ||= power(bestXI(q)), e = EDGE[k] || 0; return { A: p.A + e, M: p.M + e, D: p.D + e, h: STAD[q]?.h || 3 }; };
 const xg = (a, b, home) => 1.32 * Math.exp((a.A * .6 + a.M * .4 - b.D * .7 - b.M * .3) * .052) * (home ? 1.03 + a.h * .03 : .92);
 const poisson = (l, r) => { let k = 0, p = Math.exp(-l), s = p, u = r(); while (u > s && k < 9) { k++; p *= l / k; s += p; } return k; };
 const play = (a, b, r, neutral) => [poisson(xg(a, b, !neutral), r), poisson(xg(b, a, false), r)];
@@ -66,7 +60,8 @@ function season(d, seed) {
     for (let g = 0; g < s[0]; g++) { const p = scorer(d, r); ev.push({ me: 1, p }); goals[p] = (goals[p] || 0) + 1; }
     for (let g = 0; g < s[1]; g++) ev.push({ me: 0, p: scorer(ox, r) });
     ev.forEach(e => { e.m = 1 + Math.floor(r() * 93); e.x = r(); e.y = r(); }); ev.sort((a, b) => a.m - b.m);
-    games.push({ q, h, s, ev, pos: rank().findIndex(t => t.q === 'me') + 1 });
+    const R = rank(), at = R.findIndex(t => t.q === 'me'), from = Math.max(0, Math.min(at - 2, R.length - 5));
+    games.push({ q, h, s, ev, pos: at + 1, tb: R.slice(from, from + 5).map((t, n) => [from + n + 1, t.q, t.pl, t.gf - t.ga, t.p]) });
   });
   const m = T.me, top = Object.entries(goals).sort((a, b) => b[1] - a[1])[0], pos = games[games.length - 1].pos;
   const pts = Math.round(m.p / m.pl * 300) + (pos === 1 ? 100 : 0) + (m.l === 0 ? 200 : 0);

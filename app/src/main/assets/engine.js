@@ -1,0 +1,70 @@
+// Rules: positions, the draw, and match simulation. No screen code in here.
+const FORMS = { '4-3-3': 'GK RB CB CB LB DM CM CM RW ST LW', '4-4-2': 'GK RB CB CB LB RW CM CM LW ST ST', '4-2-3-1': 'GK RB CB CB LB DM CM RW AM LW ST', '3-5-2': 'GK CB CB CB RWB DM CM LWB AM ST ST' };
+Object.keys(FORMS).forEach(k => FORMS[k] = FORMS[k].split(' '));
+// where each slot stands on the pitch: x%, y% from the top
+const SPOTS = { '4-3-3': [[50,91],[87,71],[63,76],[37,76],[13,71],[50,56],[74,44],[26,44],[84,20],[50,13],[16,20]], '4-4-2': [[50,91],[87,71],[63,76],[37,76],[13,71],[87,41],[62,47],[38,47],[13,41],[66,14],[34,14]], '4-2-3-1': [[50,91],[87,71],[63,76],[37,76],[13,71],[34,55],[66,55],[86,31],[50,34],[14,31],[50,11]], '3-5-2': [[50,91],[76,74],[50,76],[24,74],[88,49],[50,57],[70,42],[12,49],[36,36],[66,13],[34,13]] };
+const ACC = { GK: ['GK'], RB: ['RB'], LB: ['LB'], CB: ['CB'], DM: ['DM', 'CM'], CM: ['CM', 'DM', 'AM'], AM: ['AM', 'CM'], RW: ['RW'], LW: ['LW'], ST: ['ST'], RWB: ['RB', 'RW'], LWB: ['LB', 'LW'] };
+const fits = (p, slot) => p.pos.some(x => ACC[slot].includes(x));
+const rand = (seed, k = 0) => { let t = (Math.imul(seed | 0, 2654435761) + Math.imul(k + 1, 1597334677)) | 0; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+const rng = seed => { let k = 0; return () => rand(seed, k++); };
+const shuffle = (a, r) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const packSquads = k => SQ.filter(s => s.k.includes(k));
+const openSlots = (d, p) => FORMS[d.form].map((s, i) => i).filter(i => d.xi[i] == null && fits(p, FORMS[d.form][i]));
+const taken = (d, p) => d.xi.some(i => i != null && PL[i].n === p.n);
+const pickable = (d, q) => SQ[q].ps.filter(p => !taken(d, p) && openSlots(d, p).length);
+// next team out of the hat: skips any that couldn't help, and repeats only once every team has come up
+function draw(d) {
+  const all = packSquads(d.k).map(s => s.q);
+  for (let round = 0; round < 2; round++) for (let t = 0; t < 400; t++) {
+    const q = all[Math.floor(rand(d.seed, d.c++) * all.length)];
+    if ((round || !d.used.includes(q)) && pickable(d, q).length) { d.used.push(q); return q; }
+  }
+  return all.find(q => pickable(d, q).length);
+}
+const newDraft = o => ({ xi: Array(11).fill(null), used: [], c: 0, rr: 0, q: null, ...o });
+// a side's strongest line-up; if a role is empty the best spare outfielder fills in, slightly out of position
+const bestXI = q => Object.keys(FORMS).map(form => {
+  const d = { form, xi: Array(11).fill(null), off: 0 }, ps = [...SQ[q].ps].sort((a, b) => b.r - a.r);
+  ps.forEach(p => { const o = openSlots(d, p); if (o.length) d.xi[o[0]] = p.i; });
+  d.xi.forEach((x, i) => { if (x == null) { const p = ps.find(p => !d.xi.includes(p.i) && p.pos[0] !== 'GK'); if (p) { d.xi[i] = p.i; d.off++; } } });
+  return d;
+}).sort((a, b) => a.off - b.off || avg(b) - avg(a))[0];
+function power(d) {
+  const g = { A: [0, 0], M: [0, 0], D: [0, 0] }, W = { GK: { D: 1.6 }, RB: { D: 1, A: .15 }, LB: { D: 1, A: .15 }, CB: { D: 1.2 }, RWB: { D: .7, A: .4 }, LWB: { D: .7, A: .4 }, DM: { D: .5, M: 1.1 }, CM: { M: 1.2 }, AM: { M: .7, A: .8 }, RW: { A: 1, M: .2 }, LW: { A: 1, M: .2 }, ST: { A: 1.4 } };
+  d.xi.forEach((i, n) => { const r = i == null ? 70 : PL[i].r; Object.entries(W[FORMS[d.form][n]]).forEach(([k, w]) => { g[k][0] += r * w; g[k][1] += w; }); });
+  const b = MGR[d.mgr]?.b || [0, 0, 0], f = .55; // manager boost
+  return { A: g.A[0] / g.A[1] + b[0] * f, M: g.M[0] / g.M[1] + b[1] * f, D: g.D[0] / g.D[1] + b[2] * f, h: STAD[d.std]?.h || 3 };
+}
+const EDGE = 2, POW = {}; // real teams have played together, so they get a head start
+ const squadPower = q => POW[q] ||= (({ A, M, D, h }) => ({ A: A + EDGE, M: M + EDGE, D: D + EDGE, h }))(power(bestXI(q)));
+const xg = (a, b, home) => 1.32 * Math.exp((a.A * .6 + a.M * .4 - b.D * .7 - b.M * .3) * .075) * (home ? 1.03 + a.h * .03 : .92);
+const poisson = (l, r) => { let k = 0, p = Math.exp(-l), s = p, u = r(); while (u > s && k < 9) { k++; p *= l / k; s += p; } return k; };
+const play = (a, b, r, neutral) => [poisson(xg(a, b, !neutral), r), poisson(xg(b, a, false), r)];
+const scorer = (d, r) => { const w = { GK: 0, CB: .5, RB: .3, LB: .3, RWB: .6, LWB: .6, DM: .5, CM: 1.1, AM: 2.4, RW: 2.6, LW: 2.6, ST: 5 }, l = d.xi.map((i, n) => w[FORMS[d.form][n]] * (PL[i].r - 60)); let u = r() * l.reduce((a, b) => a + b); for (let n = 0; n < 11; n++) if ((u -= l[n]) <= 0) return d.xi[n]; return d.xi[10]; };
+// a whole season, home and away against every side in the pack
+function season(d, seed) {
+  const r = rng(seed), me = power(d), qs = packSquads(d.k).map(s => s.q), T = { me: { q: 'me', pl: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0, p: 0 } };
+  qs.forEach(q => T[q] = { ...T.me, q });
+  const add = (a, b, [x, y]) => [[T[a], x, y], [T[b], y, x]].forEach(([t, f, g]) => { t.pl++; t.gf += f; t.ga += g; if (f > g) { t.w++; t.p += 3; } else if (f === g) { t.d++; t.p++; } else t.l++; });
+  const games = [], goals = {}, n = qs.length, order = [...shuffle(qs, r).map((q, i) => [q, i % 2 === 0]), ...[]];
+  order.push(...shuffle(order, r).map(([q, h]) => [q, !h])); if (n < 12) order.push(...shuffle(order, r)); // small leagues meet four times
+  const rest = []; qs.forEach(a => qs.forEach(b => a !== b && rest.push([a, b]))); if (n < 12) rest.push(...rest); const others = shuffle(rest, r), per = others.length / order.length; let o = 0;
+  const rank = () => Object.values(T).sort((a, b) => b.p - a.p || (b.gf - b.ga) - (a.gf - a.ga) || b.gf - a.gf);
+  order.forEach(([q, h], i) => {
+    const opp = squadPower(q), s = h ? play(me, opp, r) : play(opp, me, r).reverse();
+    add('me', q, s); for (; o < Math.round(per * (i + 1)); o++) add(others[o][0], others[o][1], play(squadPower(others[o][0]), squadPower(others[o][1]), r));
+    const sc = []; for (let g = 0; g < s[0]; g++) { const p = scorer(d, r); sc.push(p); goals[p] = (goals[p] || 0) + 1; }
+    games.push({ q, h, s, sc, pos: rank().findIndex(t => t.q === 'me') + 1 });
+  });
+  const m = T.me, top = Object.entries(goals).sort((a, b) => b[1] - a[1])[0], pos = games[games.length - 1].pos;
+  const pts = Math.round(m.p / m.pl * 300) + (pos === 1 ? 100 : 0) + (m.l === 0 ? 200 : 0);
+  return { games, table: rank(), me: m, pos, top: top && [+top[0], top[1]], pts };
+}
+// two legs then penalties; same answer on both phones because the seed comes from both teams
+function tie(a, b, seed) {
+  const r = rng(seed), A = power(a), B = power(b), l1 = play(A, B, r), l2 = play(B, A, r).reverse(), agg = [l1[0] + l2[0], l1[1] + l2[1]];
+  let pens = null; if (agg[0] === agg[1]) pens = r() < .5 ? [5, 4] : [4, 5];
+  return { l1, l2, agg, pens, win: (pens || agg)[0] > (pens || agg)[1] };
+}
+const avg = d => d.xi.reduce((t, i) => t + PL[i].r, 0) / 11;
+if (typeof module !== 'undefined') module.exports = { FORMS, SPOTS, ACC, fits, rand, rng, shuffle, packSquads, openSlots, taken, pickable, draw, newDraft, bestXI, power, squadPower, season, tie, avg };

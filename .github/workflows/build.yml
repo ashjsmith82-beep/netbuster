@@ -1,5 +1,7 @@
 name: Build Netbuster
-on: [push, workflow_dispatch]
+on:
+  push: { paths: ['app/**', '*.gradle', 'gradle.properties', '.github/**'] }
+  workflow_dispatch:
 permissions: { contents: read }
 jobs:
   build:
